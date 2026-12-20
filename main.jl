@@ -1,5 +1,16 @@
 @use MacroTools: MacroTools, flatten, @capture, @match
-@use "github.com/jkroso/Prospects.jl" get
+
+"What `pick` finds when `data` has nothing at a key"
+struct Absent end
+
+"""
+The value at `key` in `data`, or `default` when there's none: an entry when `data` is a
+collection with a `get` method, or else a field of a struct
+"""
+pick(data, key, default) =
+  applicable(get, data, key, default) ? get(data, key, default) :
+  key isa Symbol && hasproperty(data, key) ? getproperty(data, key) : default
+pick(data, key) = (x = pick(data, key, Absent()); x isa Absent ? throw(KeyError(key)) : x)
 
 gen_expr(p::Expr, data, dec, name=toname(p)) = begin
   expr = if Meta.isexpr(p, :braces)
@@ -17,12 +28,12 @@ gen_expr(p::Symbol, data, dec, name=toname(p)) = p == :_ ? nothing : Expr(dec, :
 gen_associative(p, data, dec) = begin
   exprs = map(p.args) do arg
     @match arg begin
-      (key_ => (pat_ = default_)) => gen_expr(pat, :(get($data, $(tokey(key)), $(esc(default)))), dec, toname(pat))
-      (key_Symbol => pat_) => gen_expr(pat, :(get($data, $(tokey(key)))), dec, toname(key))
-      (key_ => pat_) => gen_expr(pat, :(get($data, $(tokey(key)))), dec)
+      (key_ => (pat_ = default_)) => gen_expr(pat, :(pick($data, $(tokey(key)), $(esc(default)))), dec, toname(pat))
+      (key_Symbol => pat_) => gen_expr(pat, :(pick($data, $(tokey(key)))), dec, toname(key))
+      (key_ => pat_) => gen_expr(pat, :(pick($data, $(tokey(key)))), dec)
       slurp_... => gen_expr(slurp, :(without([$(findkeys(p.args)...)], $data)), dec)
-      (key_ = default_) => Expr(dec, :($(esc(key)) = get($data, $(QuoteNode(key)), $(esc(default)))))
-      key_ => Expr(dec, :($(esc(key)) = get($data, $(QuoteNode(key)))))
+      (key_ = default_) => Expr(dec, :($(esc(key)) = pick($data, $(QuoteNode(key)), $(esc(default)))))
+      key_ => Expr(dec, :($(esc(key)) = pick($data, $(QuoteNode(key)))))
     end
   end
   quote $(exprs...) end
